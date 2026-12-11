@@ -1,0 +1,4 @@
+{
+ "_revision": "Revision manual del 07/12/2026 de los 49 lugares cubiertos por el grafo peatonal, comparando horarios_llm.json con el texto original de cada ficha. No se encontraron errores de conversion. Este archivo permite sobrescribir 'semana', 'programable' o 'nota' de un ID sin tocar la salida del LLM.",
+ "_ejemplo": {"ATR-XXX": {"semana": {"lun": [["09:00", "17:00", null]]}, "nota": "corregido a mano"}}
+}

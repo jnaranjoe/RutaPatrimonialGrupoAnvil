@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ruta Patrimonial Quito · Guía con IA</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛪</text></svg>">
+  <!-- Material Design: Vue 3 + Vuetify 3 desde CDN (sin Node ni paso de compilación) -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/css/materialdesignicons.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vuetify@3.7.6/dist/vuetify.min.css">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<div id="app"></div>
+
+<script>window.MODELO_LLM = {{ modelo|tojson }};</script>
+
+{% raw %}
+<script type="text/x-template" id="tpl-app">
+<v-app>
+  <v-app-bar color="primary" density="comfortable" elevation="2">
+    <template #prepend><v-avatar color="secondary" size="40" class="ml-2"><span class="text-h6">⛪</span></v-avatar></template>
+    <v-app-bar-title>
+      <div class="font-weight-bold">Ruta Patrimonial Quito</div>
+      <div class="text-caption subtitulo">Guía turístico del Centro Histórico · LangChain + Gemini</div>
+    </v-app-bar-title>
+    <template #append>
+      <v-chip class="mr-2 d-none d-sm-flex" variant="outlined" size="small" prepend-icon="mdi-robot-outline">{{ modelo }}</v-chip>
+      <v-btn icon :title="oscuro ? 'Modo claro' : 'Modo oscuro'" @click="alternarTema">
+        <v-icon>{{ oscuro ? 'mdi-weather-sunny' : 'mdi-weather-night' }}</v-icon>
+      </v-btn>
+      <v-btn variant="tonal" prepend-icon="mdi-refresh" class="mr-2" @click="nuevaConversacion">Nueva conversación</v-btn>
+    </template>
+  </v-app-bar>
+
+  <v-main>
+    <v-container fluid class="pa-3 pa-md-4">
+      <v-row>
+        <!-- ===================== Chat ===================== -->
+        <v-col cols="12" md="5">
+          <v-card class="chat-card d-flex flex-column" elevation="2" rounded="lg">
+            <v-card-title class="d-flex align-center py-3">
+              <v-icon color="primary" class="mr-2">mdi-forum-outline</v-icon> Conversación con el guía
+            </v-card-title>
+            <v-divider></v-divider>
+
+            <div ref="lista" class="mensajes flex-grow-1 pa-3" aria-live="polite">
+              <div v-for="(m, i) in mensajes" :key="i" :class="['msg', m.rol]">
+                <v-avatar v-if="m.rol === 'bot'" color="secondary" size="32" class="mr-2 flex-shrink-0">
+                  <v-icon size="18" color="white">mdi-account-tie-hat</v-icon>
+                </v-avatar>
+                <div class="contenido">
+                  <v-sheet :color="m.rol === 'user' ? 'primary' : 'surface-variant-suave'"
+                           :class="['burbuja', m.rol]" rounded="lg" elevation="1">
+                    <div v-if="m.escribiendo" class="escribiendo"><span></span><span></span><span></span></div>
+                    <div v-else v-html="m.html"></div>
+                    <img v-if="m.imagen" :src="m.imagen" alt="Imagen adjunta" class="img-adjunta">
+                  </v-sheet>
+                  <div v-if="m.trazas && m.trazas.length" class="trazas mt-1">
+                    <v-chip v-for="(t, j) in m.trazas" :key="j" size="x-small" label class="mr-1 mb-1"
+                            :color="infoTool(t.tool).color" :prepend-icon="infoTool(t.tool).icono" variant="tonal">
+                      {{ infoTool(t.tool).nombre }}
+                    </v-chip>
+                    <span v-if="m.tokens" class="text-caption text-medium-emphasis mr-1">
+                      {{ (m.tokens.entrada + m.tokens.salida).toLocaleString('es') }} tokens
+                    </span>
+                    <v-btn size="x-small" variant="text" density="compact" @click="m.verTrazas = !m.verTrazas">
+                      {{ m.verTrazas ? 'ocultar' : 'ver detalle' }}
+                    </v-btn>
+                    <v-expand-transition>
+                      <div v-if="m.verTrazas">
+                        <pre v-for="(t, j) in m.trazas" :key="'d' + j" class="traza-codigo"><b>{{ t.tool }}</b>({{ JSON.stringify(t.args) }})
+→ {{ t.resultado || '' }}</pre>
+                      </div>
+                    </v-expand-transition>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <v-divider></v-divider>
+            <div class="px-3 pt-2">
+              <div class="text-caption text-medium-emphasis mb-1">Casos de prueba</div>
+              <v-slide-group show-arrows>
+                <v-slide-group-item v-for="s in sugerencias" :key="s.texto">
+                  <v-chip class="ma-1" :prepend-icon="s.icono" :disabled="enviando" variant="outlined" color="primary"
+                          @click="usarSugerencia(s)">{{ s.texto }}</v-chip>
+                </v-slide-group-item>
+              </v-slide-group>
+            </div>
+
+            <div class="pa-3 pt-1">
+              <v-chip v-if="archivo" closable class="mb-2" prepend-icon="mdi-image" color="secondary"
+                      @click:close="quitarArchivo">{{ archivo.name }}</v-chip>
+              <div class="d-flex align-end ga-2">
+                <input ref="inputImg" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="elegirArchivo">
+                <v-btn icon variant="tonal" color="secondary" title="Adjuntar foto de una placa o fachada"
+                       :disabled="enviando" @click="$refs.inputImg.click()">
+                  <v-icon>mdi-paperclip</v-icon>
+                </v-btn>
+                <v-textarea v-model="texto" placeholder="Escribe tu mensaje…" aria-label="Mensaje" rows="1" auto-grow
+                            max-rows="5" variant="outlined" density="comfortable" hide-details
+                            @keydown.enter.exact.prevent="enviar(texto)"></v-textarea>
+                <v-btn icon color="primary" :loading="enviando" title="Enviar" @click="enviar(texto)">
+                  <v-icon>mdi-send</v-icon>
+                </v-btn>
+              </div>
+            </div>
+          </v-card>
+        </v-col>
+
+        <!-- ===================== Itinerario + mapa ===================== -->
+        <v-col cols="12" md="7">
+          <v-card elevation="2" rounded="lg" class="mb-4">
+            <v-card-title class="d-flex align-center flex-wrap py-3">
+              <v-icon color="primary" class="mr-2">mdi-map-marker-path</v-icon> Itinerario
+              <v-spacer></v-spacer>
+              <v-chip v-if="it" size="small" color="secondary" variant="flat" prepend-icon="mdi-calendar">
+                {{ it.dia }} {{ it.fecha }}
+              </v-chip>
+              <v-chip v-if="it && it.movilidad_reducida" size="small" class="ml-1" color="info" prepend-icon="mdi-wheelchair-accessibility">
+                Movilidad reducida
+              </v-chip>
+            </v-card-title>
+            <v-divider></v-divider>
+
+            <v-card-text v-if="!it" class="vacio">
+              <v-icon size="48" color="medium-emphasis">mdi-map-search-outline</v-icon>
+              <div class="mt-2">Aún no hay un itinerario. Pídele una ruta al guía.</div>
+            </v-card-text>
+
+            <v-card-text v-else>
+              <v-row dense class="mb-2">
+                <v-col v-for="k in kpis" :key="k.titulo" cols="6" sm="3">
+                  <v-sheet class="kpi pa-3" rounded="lg" border>
+                    <v-icon :color="k.color" size="20">{{ k.icono }}</v-icon>
+                    <div class="text-subtitle-1 font-weight-bold mt-1">{{ k.valor }}</div>
+                    <div class="text-caption text-medium-emphasis">{{ k.titulo }}</div>
+                  </v-sheet>
+                </v-col>
+              </v-row>
+
+              <v-timeline side="end" density="compact" align="start" truncate-line="both" class="mb-2">
+                <v-timeline-item v-for="p in it.paradas" :key="p.orden" size="small"
+                                 :dot-color="p.almuerzo ? 'success' : 'primary'">
+                  <template #icon><span class="num-parada">{{ p.orden }}</span></template>
+                  <div class="d-flex align-start">
+                    <div class="flex-grow-1">
+                      <div class="font-weight-medium">
+                        <v-icon v-if="p.almuerzo" size="18" color="success">mdi-silverware-fork-knife</v-icon>
+                        {{ p.nombre }}
+                      </div>
+                      <div class="text-caption text-medium-emphasis">
+                        <v-icon size="14">{{ p.modo === 'taxi' ? 'mdi-taxi' : 'mdi-walk' }}</v-icon>
+                        {{ p.traslado_min }} min {{ p.modo }}
+                        <span v-if="p.espera_min"> · espera {{ p.espera_min }} min</span>
+                        · interés {{ Number(p.interes).toFixed(2) }}
+                      </div>
+                    </div>
+                    <div class="text-right ml-2">
+                      <v-chip size="small" variant="tonal" color="primary" label>{{ p.inicio }}–{{ p.salida }}</v-chip>
+                      <div class="text-caption mt-1">{{ usd(p.precio_usd) }}</div>
+                    </div>
+                  </div>
+                </v-timeline-item>
+              </v-timeline>
+
+              <v-alert v-for="(a, i) in it.avisos || []" :key="'a' + i" type="warning" variant="tonal"
+                       density="compact" class="mb-2" :text="a"></v-alert>
+
+              <v-alert v-if="reserva" type="success" variant="tonal" class="mb-2" icon="mdi-ticket-confirmation">
+                Reservado: <b>{{ reserva.id_reserva }}</b> · {{ reserva.personas }} persona(s) ·
+                entradas {{ usd(reserva.costo_total_entradas) }}
+              </v-alert>
+
+              <v-expansion-panels variant="accordion" class="mt-2">
+                <v-expansion-panel>
+                  <v-expansion-panel-title>
+                    <v-icon class="mr-2" size="20">mdi-scale-balance</v-icon> Algoritmo: fuerza bruta vs voraz
+                  </v-expansion-panel-title>
+                  <v-expansion-panel-text>
+                    <v-table density="compact">
+                      <thead><tr><th></th><th>Exacta</th><th>Voraz</th></tr></thead>
+                      <tbody>
+                        <tr v-for="f in filasComparacion" :key="f.k">
+                          <td class="font-weight-medium">{{ f.k }}</td><td>{{ f.e }}</td><td>{{ f.v }}</td>
+                        </tr>
+                      </tbody>
+                    </v-table>
+                    <div class="text-caption text-medium-emphasis mt-2">
+                      {{ it.comparacion.candidatos_evaluados }} candidatos · brecha de interés: {{ it.comparacion.brecha_interes }}
+                    </div>
+                  </v-expansion-panel-text>
+                </v-expansion-panel>
+                <v-expansion-panel>
+                  <v-expansion-panel-title>
+                    <v-icon class="mr-2" size="20">mdi-playlist-remove</v-icon>
+                    Lugares que quedaron fuera ({{ it.excluidos.length }})
+                  </v-expansion-panel-title>
+                  <v-expansion-panel-text>
+                    <v-list density="compact">
+                      <v-list-item v-for="(e, i) in it.excluidos" :key="'e' + i" :title="e.nombre"
+                                   :subtitle="'(' + Number(e.interes).toFixed(2) + ') — ' + e.motivo"></v-list-item>
+                    </v-list>
+                  </v-expansion-panel-text>
+                </v-expansion-panel>
+              </v-expansion-panels>
+            </v-card-text>
+          </v-card>
+
+          <v-card elevation="2" rounded="lg">
+            <v-card-title class="d-flex align-center py-3">
+              <v-icon color="primary" class="mr-2">mdi-map</v-icon> Mapa
+              <v-spacer></v-spacer>
+              <v-btn v-if="urlMapa" :href="urlMapa" target="_blank" variant="text" size="small"
+                     append-icon="mdi-open-in-new">Abrir en pestaña</v-btn>
+            </v-card-title>
+            <v-divider></v-divider>
+            <iframe v-if="urlMapa" :src="urlMapa" class="mapa" title="Mapa del itinerario"></iframe>
+            <v-card-text v-else class="vacio">
+              <v-icon size="48" color="medium-emphasis">mdi-map-outline</v-icon>
+              <div class="mt-2">El mapa con las paradas numeradas aparecerá aquí.</div>
+            </v-card-text>
+          </v-card>
+        </v-col>
+      </v-row>
+    </v-container>
+  </v-main>
+
+  <v-snackbar v-model="error.ver" color="error" timeout="5000">{{ error.texto }}</v-snackbar>
+</v-app>
+</script>
+{% endraw %}
+
+<script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vuetify@3.7.6/dist/vuetify.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

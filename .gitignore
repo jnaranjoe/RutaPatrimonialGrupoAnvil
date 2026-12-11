@@ -1,0 +1,18 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+chroma_db/
+mapas_generados/
+uploads/
+.pytest_cache/
+phoenix.log
+*.log
+# datos generados al usar la app (reservas de prueba, mapas, fotos subidas)
+registro_itinerarios.txt
+# editores y sistema operativo
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db
