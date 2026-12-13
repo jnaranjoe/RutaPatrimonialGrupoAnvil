@@ -16,6 +16,11 @@ es **Chroma**.
 > Proyecto final del semillero de IA generativa de Netlife (2026) · Equipo 4.
 > **Integrantes:** Naranjo Espinoza Jeshua Daniel · Mendoza Medina Angelica Samanta
 
+## Link del repositorio y video:
+Github: https://github.com/jnaranjoe/RutaPatrimonialGrupoAnvil.git
+Video-Drive: https://drive.google.com/file/d/1T14nf1If0WNwo6YNos0pAmaJJQRtrKbC/view?usp=sharing
+
+
 ---
 
 ## 🚀 Guía de instalación paso a paso
